@@ -6,6 +6,7 @@ mod problem;
 mod rendering;
 mod showcase;
 
+use ::rand::{make_rng, rngs::SmallRng};
 use macroquad::{prelude::*, ui::root_ui};
 use population::InstanceScreen;
 use problem::TSP;
@@ -39,10 +40,10 @@ async fn main() {
     });
     let mut screen = None;
     let mut menu_scroll = 0.0;
-    let mut rng = initial_rng();
+    let mut rng: SmallRng = make_rng();
 
     loop {
-        if cfg!(not(target_arch = "wasm32")) && is_key_pressed(KeyCode::Q) {
+        if is_key_pressed(KeyCode::Q) {
             break;
         }
 
@@ -75,19 +76,6 @@ async fn main() {
         }
 
         next_frame().await;
-    }
-}
-
-fn initial_rng() -> ::rand::rngs::SmallRng {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        ::rand::make_rng()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        use ::rand::SeedableRng;
-
-        ::rand::rngs::SmallRng::seed_from_u64(miniquad::date::now().to_bits())
     }
 }
 

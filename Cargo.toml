@@ -6,7 +6,4 @@ edition = "2024"
 [dependencies]
 fixedbitset = "0.5.9"
 macroquad = "0.4.16"
-rand = { version = "0.10.4", default-features = false, features = ["alloc"] }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rand = { version = "0.10.4", default-features = false, features = ["thread_rng"] }
+rand = "0.10.4"

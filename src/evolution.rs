@@ -24,7 +24,7 @@ impl Generation {
         let mut pop = Vec::with_capacity(pop_size * t_len);
         for _ in 0..pop_size {
             let start = pop.len();
-            
+
             pop.extend((0..t_len).map(|i| i as Point));
             
             pop[start..].shuffle(rng);

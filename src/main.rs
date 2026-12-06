@@ -7,10 +7,13 @@ mod rendering;
 mod showcase;
 
 use ::rand::{make_rng, rngs::SmallRng};
-use macroquad::prelude::*;
+use macroquad::{prelude::*, ui::root_ui};
 use population::InstanceScreen;
 use problem::TSP;
-use rendering::renderer::{Map, Renderer};
+use rendering::{
+    renderer::{Map, Renderer},
+    ui::Layout,
+};
 use showcase::Showcase;
 
 const INSTANCES: [(&str, &str, usize); 8] = [
@@ -45,20 +48,27 @@ async fn main() {
         }
 
         clear_background(BLACK);
+        let layout = Layout::new();
+        set_camera(&layout.camera());
 
         if let Some(active) = &mut screen {
             match active {
-                Screen::Instance(instance) => instance.draw(&mut rng),
-                Screen::Showcase(showcase) => showcase.draw(),
+                Screen::Instance(instance) => {
+                    let skin = layout.editbox_skin();
+                    root_ui().push_skin(&skin);
+                    instance.draw(&layout, &mut rng);
+                    root_ui().pop_skin();
+                }
+                Screen::Showcase(showcase) => showcase.draw(&layout),
             }
-            let back = draw_button(Rect::new(12.0, 8.0, 88.0, 36.0), "Menu");
+            let back = layout.button(Rect::new(12.0, 8.0, 88.0, 36.0), "Menu");
             if back || is_key_pressed(KeyCode::Escape) {
                 screen = None;
             }
         } else {
-            let selected = draw_menu(&previews, &mut menu_scroll);
-            draw_rectangle(0.0, 0.0, screen_width(), 52.0, BLACK);
-            if draw_button(Rect::new(12.0, 8.0, 116.0, 36.0), "Showcase") {
+            let selected = draw_menu(&layout, &previews, &mut menu_scroll);
+            draw_rectangle(0.0, 0.0, layout.width, 52.0, BLACK);
+            if layout.button(Rect::new(12.0, 8.0, 116.0, 36.0), "Showcase") {
                 screen = Some(Screen::Showcase(Showcase::new()));
             } else if let Some(preview) = selected {
                 screen = Some(Screen::Instance(start_instance(preview.map.tsp.clone())));
@@ -73,15 +83,19 @@ fn start_instance(tsp: TSP) -> InstanceScreen {
     InstanceScreen::new(Renderer::new(Map::from_tsp(tsp)))
 }
 
-fn draw_menu<'a>(previews: &'a [Renderer], scroll: &mut f32) -> Option<&'a Renderer> {
+fn draw_menu<'a>(
+    layout: &Layout,
+    previews: &'a [Renderer],
+    scroll: &mut f32,
+) -> Option<&'a Renderer> {
     const GAP: f32 = 16.0;
     const CARD_WIDTH: f32 = 240.0;
     const CARD_HEIGHT: f32 = 180.0;
     const MIN_CARD_WIDTH: f32 = 180.0;
     const HEADER_HEIGHT: f32 = 52.0;
 
-    let width = screen_width();
-    let height = screen_height();
+    let width = layout.width;
+    let height = layout.height;
     let columns = (((width - GAP) / (MIN_CARD_WIDTH + GAP)) as usize).clamp(1, 3);
     let card_width = ((width - GAP * (columns + 1) as f32) / columns as f32).clamp(1.0, CARD_WIDTH);
     let grid_width = columns as f32 * (card_width + GAP) - GAP;
@@ -92,7 +106,7 @@ fn draw_menu<'a>(previews: &'a [Renderer], scroll: &mut f32) -> Option<&'a Rende
     let max_scroll = (grid_height + 2.0 * GAP - visible_height).max(0.0);
     *scroll = (*scroll - mouse_wheel().1 * 48.0).clamp(0.0, max_scroll);
 
-    let mouse = Vec2::from(mouse_position());
+    let mouse = layout.mouse;
     let clicked = is_mouse_button_pressed(MouseButton::Left);
     let mut selected = None;
 
@@ -132,25 +146,12 @@ fn draw_menu<'a>(previews: &'a [Renderer], scroll: &mut f32) -> Option<&'a Rende
     selected
 }
 
-fn draw_button(bounds: Rect, label: &str) -> bool {
-    let hovered = bounds.contains(mouse_position().into());
-    let color = if hovered { DARKBLUE } else { DARKGRAY };
-    draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, color);
-
-    let font_size = bounds.h.min(22.0) as u16;
-    let text = measure_text(label, None, font_size, 1.0);
-    let x = bounds.x + (bounds.w - text.width) / 2.0;
-    let y = bounds.y + (bounds.h - text.height) / 2.0 + text.offset_y;
-    draw_text(label, x, y, font_size as f32, WHITE);
-
-    hovered && is_mouse_button_pressed(MouseButton::Left)
-}
-
 fn window_conf() -> Conf {
     Conf {
         window_title: "TSP".into(),
         window_width: 1000,
         window_height: 800,
+        fullscreen: true,
         ..Default::default()
     }
 }

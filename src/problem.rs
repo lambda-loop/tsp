@@ -116,6 +116,22 @@ impl TSP {
             .map(|(from, to)| u64::from(self.distance(from, to)))
             .sum()
     }
+
+    pub fn best_known_cost(&self) -> Option<u64> {
+        Some(match self.name.as_str() {
+            // Waterloo's National TSP collection.
+            "wi29" => 27_603,
+            "dj38" => 6_656,
+            // TSPLIB95's symmetric TSP table.
+            "eil51" => 426,
+            "berlin52" => 7_542,
+            "st70" => 675,
+            "eil76" => 538,
+            "pr76" => 108_159,
+            "rat99" => 1_211,
+            _ => return None,
+        })
+    }
 }
 
 // AI Generated

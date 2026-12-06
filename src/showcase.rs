@@ -3,11 +3,13 @@ use fixedbitset::FixedBitSet;
 use macroquad::prelude::*;
 
 use crate::{
-    draw_button,
     genetic::{crossing, mutation, new_tour},
     local_search::LocalSearch,
     problem::{TSP, Tour, tour_edges},
-    rendering::renderer::{Map, Renderer},
+    rendering::{
+        renderer::{Map, Renderer},
+        ui::Layout,
+    },
 };
 
 const REMOVED: Color = Color::new(1.0, 0.38, 0.40, 1.0);
@@ -39,7 +41,7 @@ impl Operation {
             Self::Crossover => "Cruzamento",
             Self::TwoOpt => "2-opt",
             Self::Relocate => "Relocação",
-            Self::LinKernighan => "Lin–Kernighan",
+            Self::LinKernighan => "Lin-Kernighan",
         }
     }
 
@@ -171,9 +173,9 @@ impl Showcase {
         }
     }
 
-    pub fn draw(&mut self) {
+    pub fn draw(&mut self, layout: &Layout) {
         self.elapsed = (self.elapsed + f64::from(get_frame_time())) % DURATION;
-        let tab_width = ((screen_width() - 32.0) / 5.0).clamp(1.0, 152.0);
+        let tab_width = ((layout.width - 32.0) / 5.0).min(152.0);
         for (index, operation) in Operation::ALL.into_iter().enumerate() {
             let bounds = Rect::new(
                 12.0 + index as f32 * (tab_width + 2.0),
@@ -181,7 +183,7 @@ impl Showcase {
                 tab_width,
                 36.0,
             );
-            if draw_button(bounds, operation.label()) {
+            if layout.button(bounds, operation.label()) {
                 if index != self.active {
                     self.active = index;
                     self.demo = Demo::new(&self.renderer.map.tsp, operation);
@@ -192,27 +194,28 @@ impl Showcase {
                 draw_rectangle_lines(bounds.x, bounds.y, bounds.w, bounds.h, 2.0, SKYBLUE);
             }
         }
-        if draw_button(Rect::new(108.0, 8.0, 110.0, 36.0), "Repetir") {
+        if layout.button(Rect::new(108.0, 8.0, 110.0, 36.0), "Repetir") {
             self.elapsed = 0.0;
         }
 
-        draw_text(
+        layout.text(
             Operation::ALL[self.active].description(),
             12.0,
             123.0,
-            20.0,
+            20,
             WHITE,
         );
-        self.draw_routes();
+        self.draw_routes(layout);
     }
 
-    fn draw_routes(&self) {
+    fn draw_routes(&self, layout: &Layout) {
         let parents = self.demo.second_parent.is_some();
         let columns = if parents { 3.0 } else { 2.0 };
-        let width = ((screen_width() - 12.0 * (columns + 1.0)) / columns).max(1.0);
-        let height = (screen_height() - 202.0).clamp(54.0, 480.0);
+        let width = (layout.width - 12.0 * (columns + 1.0)) / columns;
+        let height = layout.height - 202.0;
         let card = |column: f32| Rect::new(12.0 + column * (width + 12.0), 142.0, width, height);
         let before = self.card(
+            layout,
             card(0.0),
             if parents { "Pai A" } else { "Antes" },
             Some(&self.demo.before),
@@ -223,7 +226,7 @@ impl Showcase {
             self.renderer.draw_edge(before, edge, 3.0, INHERITED, 1.0);
         }
         if let Some(other) = &self.demo.second_parent {
-            let bounds = self.card(card(1.0), "Pai B", Some(other));
+            let bounds = self.card(layout, card(1.0), "Pai B", Some(other));
             self.renderer.draw_tour_preview(bounds, other, 3.0);
         }
 
@@ -240,7 +243,7 @@ impl Showcase {
         } else {
             "Depois"
         };
-        let output = self.card(card(columns - 1.0), stage, result);
+        let output = self.card(layout, card(columns - 1.0), stage, result);
         for &edge in &self.demo.unchanged {
             self.renderer.draw_edge(output, edge, 2.0, SKYBLUE, 1.0);
         }
@@ -269,14 +272,14 @@ impl Showcase {
         self.renderer.draw_preview(output);
 
         let legend_y = card(0.0).bottom() + 26.0;
-        draw_text("Removidas", 12.0, legend_y, 19.0, REMOVED);
-        draw_text("Adicionadas", 116.0, legend_y, 19.0, ADDED);
+        layout.text("Removidas", 12.0, legend_y, 19, REMOVED);
+        layout.text("Adicionadas", 116.0, legend_y, 19, ADDED);
         if parents {
-            draw_text("Trecho do Pai A", 235.0, legend_y, 19.0, INHERITED);
+            layout.text("Trecho do Pai A", 235.0, legend_y, 19, INHERITED);
         }
     }
 
-    fn card(&self, bounds: Rect, title: &str, tour: Option<&Tour>) -> Rect {
+    fn card(&self, layout: &Layout, bounds: Rect, title: &str, tour: Option<&Tour>) -> Rect {
         draw_rectangle(
             bounds.x,
             bounds.y,
@@ -284,10 +287,10 @@ impl Showcase {
             bounds.h,
             Color::from_rgba(25, 28, 34, 255),
         );
-        draw_text(title, bounds.x + 12.0, bounds.y + 24.0, 20.0, WHITE);
+        layout.text(title, bounds.x + 12.0, bounds.y + 24.0, 20, WHITE);
         if let Some(tour) = tour {
             let cost = format!("Custo {}", self.renderer.map.tsp.tour_cost(tour));
-            draw_text(&cost, bounds.x + 12.0, bounds.bottom() - 10.0, 18.0, WHITE);
+            layout.text(&cost, bounds.x + 12.0, bounds.bottom() - 10.0, 20, WHITE);
         }
         let inset = (bounds.w * 0.10).min(26.0);
         Rect::new(

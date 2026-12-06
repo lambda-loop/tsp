@@ -1,16 +1,12 @@
 use ::rand::{RngExt, rngs::SmallRng, seq::index::sample};
 use fixedbitset::FixedBitSet;
-use macroquad::{
-    prelude::*,
-    ui::{hash, root_ui, widgets::Editbox},
-};
+use macroquad::{prelude::*, ui::hash};
 
 use crate::{
-    draw_button,
     genetic::{crossing, mutation, new_tour},
     local_search::LocalSearch,
     problem::Tour,
-    rendering::renderer::Renderer,
+    rendering::{renderer::Renderer, ui::Layout},
 };
 
 #[derive(Clone)]
@@ -52,8 +48,6 @@ pub struct InstanceScreen {
     worst_seen: u64,
     tournament_size: usize,
     pending_rounds: usize,
-    min_cost: u64,
-    max_cost: u64,
     color_by_cost: bool,
     sorted_by_cost: bool,
     target_size: usize,
@@ -81,8 +75,6 @@ impl InstanceScreen {
             worst_seen: 0,
             tournament_size: 0,
             pending_rounds: 0,
-            min_cost: u64::MAX,
-            max_cost: 0,
             color_by_cost: false,
             sorted_by_cost: false,
             target_size: 0,
@@ -92,9 +84,9 @@ impl InstanceScreen {
         }
     }
 
-    pub fn draw(&mut self, rng: &mut SmallRng) {
+    pub fn draw(&mut self, layout: &Layout, rng: &mut SmallRng) {
         if self.target_size == 0 {
-            self.draw_setup(rng);
+            self.draw_setup(layout, rng);
             return;
         }
 
@@ -103,15 +95,15 @@ impl InstanceScreen {
         self.advance_iteration();
 
         let thermometer = Rect::new(108.0, 8.0, 36.0, 36.0);
-        let thermometer_hovered = thermometer.contains(mouse_position().into());
+        let thermometer_hovered = thermometer.contains(layout.mouse);
         if thermometer_hovered && is_mouse_button_pressed(MouseButton::Left) {
             self.color_by_cost = !self.color_by_cost;
         }
 
         let thermometer_top = 180.0;
         let header_height = thermometer_top + 58.0;
-        self.draw_population(header_height);
-        draw_rectangle(0.0, 0.0, screen_width(), header_height, BLACK);
+        self.draw_population(layout, header_height);
+        draw_rectangle(0.0, 0.0, layout.width, header_height, BLACK);
 
         let fill = if self.color_by_cost || thermometer_hovered {
             DARKBLUE
@@ -138,18 +130,18 @@ impl InstanceScreen {
             if self.color_by_cost { SKYBLUE } else { WHITE },
         );
 
-        if draw_button(Rect::new(152.0, 8.0, 64.0, 36.0), "Sort") {
+        if layout.button(Rect::new(152.0, 8.0, 64.0, 36.0), "Sort") {
             self.sorted_by_cost = true;
             self.population.sort_by_key(|entry| entry.cost);
             self.scroll = 0.0;
         }
 
-        self.draw_global_thermometer(thermometer_top);
-        self.tournament_controls();
+        self.draw_global_thermometer(layout, thermometer_top);
+        self.tournament_controls(layout);
 
         if self.population.len() < self.target_size && self.error.is_none() {
             let progress = format!("{}/{} tours", self.population.len(), self.target_size);
-            draw_text(&progress, 228.0, 32.0, 20.0, WHITE);
+            layout.text(&progress, 228.0, 32.0, 20, WHITE);
         }
     }
 
@@ -194,8 +186,6 @@ impl InstanceScreen {
                 tour
             };
             let cost = self.renderer.map.tsp.tour_cost(&tour);
-            self.min_cost = self.min_cost.min(cost);
-            self.max_cost = self.max_cost.max(cost);
             self.worst_seen = self.worst_seen.max(cost);
             let entry = PopulationTour {
                 tour,
@@ -226,28 +216,21 @@ impl InstanceScreen {
 
         if let Some(worst) = self.population.iter_mut().max_by_key(|entry| entry.cost) {
             *worst = best.clone();
-            self.min_cost = best.cost;
-            self.max_cost = self
-                .population
-                .iter()
-                .map(|entry| entry.cost)
-                .max()
-                .unwrap();
         }
     }
 
-    fn tournament_controls(&mut self) {
+    fn tournament_controls(&mut self, layout: &Layout) {
         let manual = self.iteration.is_none();
-        if draw_button(Rect::new(12.0, 52.0, 92.0, 36.0), "Torneio") && manual {
+        if layout.button(Rect::new(12.0, 52.0, 92.0, 36.0), "Torneio") && manual {
             self.start_tournaments(Some(1));
         }
-        if draw_button(Rect::new(112.0, 52.0, 158.0, 36.0), "Rodar K torneios") && manual {
+        if layout.button(Rect::new(112.0, 52.0, 174.0, 36.0), "Rodar K torneios") && manual {
             self.start_tournaments(self.rounds_input.parse().ok());
         }
-        if draw_button(Rect::new(278.0, 52.0, 78.0, 36.0), "Cruzar") && manual {
+        if layout.button(Rect::new(294.0, 52.0, 78.0, 36.0), "Cruzar") && manual {
             self.start_crossing();
         }
-        if draw_button(Rect::new(364.0, 52.0, 136.0, 36.0), "Iterar M vezes") && manual {
+        if layout.button(Rect::new(380.0, 52.0, 154.0, 36.0), "Iterar M vezes") && manual {
             self.start_iteration();
         }
 
@@ -275,27 +258,23 @@ impl InstanceScreen {
         ];
         let mut x = 12.0;
         for (label, id, value) in fields {
-            draw_text(label, x, 119.0, 20.0, WHITE);
-            x += measure_text(label, None, 20, 1.0).width + 8.0;
-            Editbox::new(id, vec2(56.0, 32.0))
-                .position(vec2(x, 96.0))
-                .multiline(false)
-                .filter(&|c| c.is_ascii_digit())
-                .ui(&mut root_ui(), value);
+            layout.text(label, x, 119.0, 20, WHITE);
+            x += layout.measure(label, 20).width + 8.0;
+            layout.number_input(Rect::new(x, 96.0, 56.0, 32.0), id, value);
             x += 72.0;
         }
 
-        draw_text("Busca local", 12.0, 155.0, 20.0, WHITE);
+        layout.text("Busca local", 12.0, 155.0, 20, WHITE);
         let two_opt = Rect::new(119.0, 133.0, 88.0, 34.0);
         let relocate = Rect::new(215.0, 133.0, 112.0, 34.0);
         let lin_kernighan = Rect::new(335.0, 133.0, 172.0, 34.0);
-        if draw_button(two_opt, "2-opt") {
+        if layout.button(two_opt, "2-opt") {
             self.local_search.two_opt = !self.local_search.two_opt;
         }
-        if draw_button(relocate, "Relocação") {
+        if layout.button(relocate, "Relocação") {
             self.local_search.relocate = !self.local_search.relocate;
         }
-        if draw_button(lin_kernighan, "Lin–Kernighan") {
+        if layout.button(lin_kernighan, "Lin-Kernighan") {
             self.local_search.lin_kernighan = !self.local_search.lin_kernighan;
         }
         for (bounds, active) in [
@@ -309,30 +288,20 @@ impl InstanceScreen {
         }
 
         if let Some(error) = self.error {
-            draw_text(error, 228.0, 32.0, 20.0, ORANGE);
+            layout.text(error, 228.0, 32.0, 20, ORANGE);
         } else if let Some(iteration) = self.iteration {
             let remaining = iteration.remaining + usize::from(!self.parents.is_empty());
             let progress = format!("Ciclos restantes: {remaining}");
-            draw_text(&progress, 420.0, 32.0, 20.0, WHITE);
+            layout.text(&progress, 420.0, 32.0, 20, WHITE);
         } else if self.pending_rounds > 0 {
             let pending = format!("Torneios restantes: {}", self.pending_rounds);
-            draw_text(&pending, 228.0, 32.0, 20.0, WHITE);
+            layout.text(&pending, 228.0, 32.0, 20, WHITE);
         }
     }
 
-    fn draw_global_thermometer(&self, top: f32) {
-        let optimum = match self.renderer.map.tsp.name.as_str() {
-            // Proven optima from Waterloo's National TSP collection.
-            "wi29" => 27_603,
-            "dj38" => 6_656,
-            // Proven optima from TSPLIB95's symmetric TSP table.
-            "eil51" => 426,
-            "berlin52" => 7_542,
-            "st70" => 675,
-            "eil76" => 538,
-            "pr76" => 108_159,
-            "rat99" => 1_211,
-            _ => return,
+    fn draw_global_thermometer(&self, layout: &Layout, top: f32) {
+        let Some(optimum) = self.renderer.map.tsp.best_known_cost() else {
+            return;
         };
         let Some(best) = self.best_seen.as_ref().map(|entry| entry.cost) else {
             return;
@@ -342,14 +311,9 @@ impl InstanceScreen {
         let gap = 100.0 * best.saturating_sub(optimum) as f64 / optimum as f64;
         let caption =
             format!("Global   Ótimo {optimum}   Melhor {best} (+{gap:.1}%)   Pior {worst}");
-        draw_text(&caption, 12.0, top + 18.0, 20.0, WHITE);
+        layout.text(&caption, 12.0, top + 18.0, 20, WHITE);
 
-        let bar = Rect::new(
-            12.0,
-            top + 28.0,
-            (screen_width() - 24.0).clamp(1.0, 540.0),
-            10.0,
-        );
+        let bar = Rect::new(12.0, top + 28.0, (layout.width - 24.0).min(540.0), 10.0);
         for step in 0..60 {
             let start = bar.x + bar.w * step as f32 / 60.0;
             let end = bar.x + bar.w * (step + 1) as f32 / 60.0;
@@ -361,12 +325,7 @@ impl InstanceScreen {
                 temperature(step as f32 / 59.0),
             );
         }
-        let ratio = if worst > optimum {
-            (best.saturating_sub(optimum) as f64 / (worst - optimum) as f64).min(1.0) as f32
-        } else {
-            0.0
-        };
-        let marker = bar.x + ratio * bar.w;
+        let marker = bar.x + temperature_position(best, optimum, worst) * bar.w;
         draw_line(marker, bar.y - 4.0, marker, bar.bottom() + 4.0, 3.0, WHITE);
     }
 
@@ -519,25 +478,23 @@ impl InstanceScreen {
         self.crossover = options;
         self.population.clear();
         self.target_size = children;
-        self.min_cost = u64::MAX;
-        self.max_cost = 0;
         self.scroll = 0.0;
         self.error = None;
     }
 
-    fn draw_setup(&mut self, rng: &mut SmallRng) {
+    fn draw_setup(&mut self, layout: &Layout, rng: &mut SmallRng) {
         if is_key_pressed(KeyCode::Space) {
             self.renderer.map.tour = new_tour(rng, self.renderer.map.tsp.len);
         }
 
-        draw_text("Tours", 112.0, 32.0, 22.0, WHITE);
-        Editbox::new(hash!("population-size"), vec2(74.0, 36.0))
-            .position(vec2(165.0, 8.0))
-            .multiline(false)
-            .filter(&|c| c.is_ascii_digit())
-            .ui(&mut root_ui(), &mut self.size_input);
+        layout.text("Tours", 112.0, 32.0, 22, WHITE);
+        layout.number_input(
+            Rect::new(165.0, 8.0, 74.0, 36.0),
+            hash!("population-size"),
+            &mut self.size_input,
+        );
 
-        let generate = draw_button(Rect::new(247.0, 8.0, 76.0, 36.0), "Gerar");
+        let generate = layout.button(Rect::new(247.0, 8.0, 76.0, 36.0), "Gerar");
         if generate || is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
             match self.size_input.parse::<usize>() {
                 Ok(count) if count > 0 => {
@@ -550,29 +507,29 @@ impl InstanceScreen {
         }
 
         if let Some(error) = self.error {
-            draw_text(error, 12.0, 63.0, 20.0, ORANGE);
+            layout.text(error, 12.0, 63.0, 20, ORANGE);
         }
 
         self.renderer.draw(Rect::new(
             16.0,
             72.0,
-            (screen_width() - 32.0).max(1.0),
-            (screen_height() - 88.0).max(1.0),
+            layout.width - 32.0,
+            layout.height - 88.0,
         ));
     }
 
-    fn draw_population(&mut self, top: f32) {
+    fn draw_population(&mut self, layout: &Layout, top: f32) {
         const GAP: f32 = 12.0;
         const WIDTH: f32 = 176.0;
         const HEIGHT: f32 = 128.0;
         const ROW_STRIDE: f32 = HEIGHT + GAP;
 
-        let columns = (((screen_width() - GAP) / (WIDTH + GAP)) as usize).max(1);
-        let width = WIDTH.min((screen_width() - 2.0 * GAP).max(1.0));
+        let columns = (((layout.width - GAP) / (WIDTH + GAP)) as usize).max(1);
+        let width = WIDTH.min(layout.width - 2.0 * GAP);
         let grid_width = columns as f32 * (width + GAP) - GAP;
-        let left = (screen_width() - grid_width) / 2.0;
+        let left = (layout.width - grid_width) / 2.0;
         const TITLE_HEIGHT: f32 = 30.0;
-        let visible_height = (screen_height() - top).max(0.0);
+        let visible_height = (layout.height - top).max(0.0);
         let chairs_height = if self.show_chairs {
             TITLE_HEIGHT + self.chairs.len().div_ceil(columns) as f32 * ROW_STRIDE + GAP
         } else {
@@ -582,7 +539,7 @@ impl InstanceScreen {
         let max_scroll = (chairs_height + pop_height + GAP - visible_height).max(0.0);
         self.scroll = (self.scroll - mouse_wheel().1 * 48.0).clamp(0.0, max_scroll);
 
-        let mouse: Vec2 = mouse_position().into();
+        let mouse = layout.mouse;
         let mut hovered = None;
         let origin = top - self.scroll;
         let sections = [
@@ -593,10 +550,10 @@ impl InstanceScreen {
             if !visible {
                 continue;
             }
-            draw_text(title, left, y + 23.0, 24.0, WHITE);
+            layout.text(title, left, y + 23.0, 24, WHITE);
             let grid_top = y + TITLE_HEIGHT;
             let first_row = ((top - grid_top) / ROW_STRIDE).floor().max(0.0) as usize;
-            let last_row = ((screen_height() - grid_top) / ROW_STRIDE).ceil().max(0.0) as usize;
+            let last_row = ((layout.height - grid_top) / ROW_STRIDE).ceil().max(0.0) as usize;
             for row in first_row..entries.len().div_ceil(columns).min(last_row) {
                 for (column, entry) in entries[row * columns..].iter().take(columns).enumerate() {
                     let bounds = Rect::new(
@@ -608,14 +565,14 @@ impl InstanceScreen {
                     if mouse.y >= top && bounds.contains(mouse) {
                         hovered = Some((bounds, entry));
                     }
-                    self.draw_card(bounds, entry, false);
+                    self.draw_card(layout, bounds, entry, false);
                 }
             }
         }
 
         if let Some((bounds, tour)) = hovered {
             let scale = 2.0_f32
-                .min(screen_width() / bounds.w)
+                .min(layout.width / bounds.w)
                 .min(visible_height / bounds.h);
             if scale <= 1.0 {
                 return;
@@ -623,19 +580,29 @@ impl InstanceScreen {
             let width = bounds.w * scale;
             let height = bounds.h * scale;
             let x =
-                (bounds.x + (bounds.w - width) / 2.0).clamp(0.0, (screen_width() - width).max(0.0));
+                (bounds.x + (bounds.w - width) / 2.0).clamp(0.0, (layout.width - width).max(0.0));
             let y = (bounds.y + (bounds.h - height) / 2.0)
-                .clamp(top, (screen_height() - height).max(top));
-            self.draw_card(Rect::new(x, y, width, height), tour, true);
+                .clamp(top, (layout.height - height).max(top));
+            self.draw_card(layout, Rect::new(x, y, width, height), tour, true);
         }
     }
 
-    fn draw_card(&self, bounds: Rect, entry: &PopulationTour, enlarged: bool) {
-        let fill = if self.color_by_cost {
-            cost_color(entry.cost, self.min_cost, self.max_cost)
-        } else {
-            Color::from_rgba(25, 28, 34, 255)
-        };
+    fn tour_color(&self, cost: u64) -> Color {
+        if !self.color_by_cost {
+            return Color::from_rgba(25, 28, 34, 255);
+        }
+        let reference = self
+            .renderer
+            .map
+            .tsp
+            .best_known_cost()
+            .or_else(|| self.best_seen.as_ref().map(|best| best.cost))
+            .unwrap_or(cost);
+        temperature(temperature_position(cost, reference, self.worst_seen))
+    }
+
+    fn draw_card(&self, layout: &Layout, bounds: Rect, entry: &PopulationTour, enlarged: bool) {
+        let fill = self.tour_color(entry.cost);
         draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, fill);
         if entry.selected || enlarged {
             let border = if entry.selected { VIOLET } else { WHITE };
@@ -643,7 +610,7 @@ impl InstanceScreen {
         }
 
         let inset = (bounds.w * 0.15).min(10.0);
-        let font_size = if enlarged { 24 } else { 18 };
+        let font_size = if enlarged { 26 } else { 20 };
         self.renderer.draw_tour_preview(
             Rect::new(
                 bounds.x + inset,
@@ -655,24 +622,23 @@ impl InstanceScreen {
             if enlarged { 2.5 } else { 1.5 },
         );
         let cost = entry.cost.to_string();
-        let text = measure_text(&cost, None, font_size, 1.0);
-        draw_text(
+        let text = layout.measure(&cost, font_size);
+        layout.text(
             &cost,
             bounds.right() - inset - text.width,
             bounds.bottom() - 8.0,
-            f32::from(font_size),
+            font_size,
             WHITE,
         );
     }
 }
 
-fn cost_color(cost: u64, min: u64, max: u64) -> Color {
-    let ratio = if min == max {
-        0.5
-    } else {
-        (cost - min) as f32 / (max - min) as f32
-    };
-    temperature(ratio)
+fn temperature_position(cost: u64, reference: u64, worst: u64) -> f32 {
+    if worst <= reference {
+        return 0.0;
+    }
+    let range = worst - reference;
+    (cost.saturating_sub(reference).min(range) as f64 / range as f64) as f32
 }
 
 fn temperature(ratio: f32) -> Color {
@@ -696,6 +662,25 @@ fn temperature(ratio: f32) -> Color {
 mod tests {
     use super::*;
     use crate::{problem::TSP, rendering::renderer::Map};
+    use ::rand::SeedableRng;
+
+    #[test]
+    fn tour_temperature_uses_the_known_optimum_and_historical_worst() {
+        let tsp = TSP::parser(include_str!("../data/eil51.tsp")).unwrap();
+        let mut screen = InstanceScreen::new(Renderer::new(Map::from_tsp(tsp)));
+        screen.target_size = 1;
+        screen.generate_tours(&mut SmallRng::seed_from_u64(42));
+        screen.color_by_cost = true;
+
+        let optimum = 426;
+        let cost = screen.population[0].cost;
+        assert!(cost > optimum);
+        assert_eq!(screen.tour_color(optimum), temperature(0.0));
+        assert_eq!(screen.tour_color(cost), temperature(1.0));
+
+        screen.worst_seen = optimum + 2 * (cost - optimum);
+        assert_eq!(screen.tour_color(cost), temperature(0.5));
+    }
 
     #[test]
     fn crossing_applies_local_search_with_mutation_disabled() {
@@ -725,8 +710,6 @@ mod tests {
         assert!(screen.population.iter().all(|entry| entry.cost == 40));
         assert_eq!(screen.best_seen.unwrap().cost, 40);
     }
-    use ::rand::SeedableRng;
-
     #[test]
     fn mutation_changes_identical_parents_and_preserves_the_best_tour() {
         let tsp = TSP::parser(include_str!("../data/eil51.tsp")).unwrap();
@@ -760,24 +743,6 @@ mod tests {
                     .population
                     .iter()
                     .any(|entry| entry.tour == best.tour)
-            );
-            assert_eq!(
-                screen.min_cost,
-                screen
-                    .population
-                    .iter()
-                    .map(|entry| entry.cost)
-                    .min()
-                    .unwrap()
-            );
-            assert_eq!(
-                screen.max_cost,
-                screen
-                    .population
-                    .iter()
-                    .map(|entry| entry.cost)
-                    .max()
-                    .unwrap()
             );
         }
     }

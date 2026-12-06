@@ -1,15 +1,15 @@
 # TSP
 
-Visualizador interativo do problema do caixeiro-viajante.
+An interactive visualizer for the traveling salesman problem.
 
-## Como rodar
+## How to run
 
-É preciso ter o Nix instalado, com `nixpkgs` disponível, e uma sessão gráfica. O `nix-shell` baixa as dependências declaradas em `shell.nix`, incluindo Rust, Cargo e as bibliotecas gráficas e de áudio. Na primeira execução, o Cargo baixa as crates do projeto dentro desse ambiente e compila o executável.
+You need Nix with `nixpkgs` available and an active graphical session. `nix-shell` downloads the dependencies declared in `shell.nix`, including Rust, Cargo, and the graphics and audio libraries. On the first run, Cargo downloads the project's crates and builds the executable inside the Nix shell.
 
-Execute o comando na raiz do repositório.
+Run this command from the repository root.
 
 ```sh
 nix-shell --run 'cargo run --locked --release'
 ```
 
-O TSP abre em uma janela própria, em tela cheia. Escolha uma instância no menu, informe quantas tours gerar e clique em **Gerar**. Use `Esc` para voltar ao menu e `Q` para fechar o programa.
+The app opens in its own full-screen window. Choose an instance from the menu, enter the number of tours to generate, and click **Gerar** (Generate). Press `Esc` to return to the menu or `Q` to quit.
